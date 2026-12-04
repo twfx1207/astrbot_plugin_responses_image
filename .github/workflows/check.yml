@@ -21,6 +21,8 @@ jobs:
           - os: windows-latest
             core: v4.29.4
           - os: ubuntu-latest
+            core: v4.30.3
+          - os: ubuntu-latest
             core: 6c942855cb06b6d43854e8b841859d60a5c6043e
     steps:
       - uses: actions/checkout@v7

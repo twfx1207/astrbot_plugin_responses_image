@@ -8,10 +8,19 @@ from html import escape
 from astrbot.api import message_components as Comp
 from astrbot.api.event import MessageChain
 from astrbot.core.agent.tool import FunctionTool
-from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 from mcp.types import CallToolResult, TextContent
+
+try:
+    from astrbot.core.astr_agent_runtime.tool_executor import FunctionToolExecutor
+except ModuleNotFoundError as exc:
+    if exc.name not in {
+        "astrbot.core.astr_agent_runtime",
+        "astrbot.core.astr_agent_runtime.tool_executor",
+    }:
+        raise
+    from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
 
 IMAGE_DELIVERY_INSTRUCTIONS = (
     "Send all generated images together to this session in one call to "

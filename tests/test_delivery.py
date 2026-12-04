@@ -1,6 +1,7 @@
 """Check terminal image sends, failure recovery and connector-aware mentions."""
 
 import copy
+from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -11,6 +12,13 @@ from astrbot.core.provider.entities import ProviderRequest
 from mcp.types import CallToolResult, TextContent
 from test_control import FakeEvent
 from test_control import control_env as control_env
+
+if find_spec("astrbot.core.astr_agent_runtime") is not None:
+    from astrbot.core.astr_agent_runtime.tools.message_tools import (
+        SendMessageToUserTool,
+    )
+else:
+    from astrbot.core.tools.message_tools import SendMessageToUserTool
 
 
 @pytest.mark.asyncio
@@ -69,7 +77,6 @@ async def test_onebot_v11_uses_native_at_and_image_segments(
     from astrbot.core.message.message_event_result import MessageChain
     from astrbot.core.platform.message_session import MessageSession
     from astrbot.core.platform.message_type import MessageType
-    from astrbot.core.tools.message_tools import SendMessageToUserTool
 
     env = control_env
     namespace = dict(vars(Comp))
@@ -182,7 +189,12 @@ async def test_onebot_v11_uses_native_at_and_image_segments(
         result
         async for result in wrapper.call(
             ContextWrapper(
-                context=SimpleNamespace(event=event, context=env.context),
+                context=SimpleNamespace(
+                    event=event,
+                    context=env.context,
+                    send_to_user=True,
+                    _output_turn=None,
+                ),
                 tool_call_timeout=10,
             ),
             **arguments,
@@ -291,17 +303,24 @@ async def test_final_qq_image_chain_uses_a_tag_free_fallback(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "outcome",
-    ["success", "error", "wrong_session", "no_receipt", "exception", "ordinary"],
+    [
+        "success",
+        "prepared",
+        "error",
+        "wrong_session",
+        "no_receipt",
+        "exception",
+        "ordinary",
+    ],
 )
 async def test_delivery_wrapper_only_finishes_confirmed_image_sends(
     control_env, outcome
 ):
     import httpx
+    from astrbot.core.agent.hooks import BaseAgentRunHooks
     from astrbot.core.agent.run_context import ContextWrapper
     from astrbot.core.agent.runners.tool_loop_agent_runner import ToolLoopAgentRunner
     from astrbot.core.agent.tool import FunctionTool, ToolSet
-    from astrbot.core.astr_agent_hooks import EmptyAgentHooks
-    from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
     from astrbot.core.provider.entities import LLMResponse
 
     env = control_env
@@ -318,6 +337,11 @@ async def test_delivery_wrapper_only_finishes_confirmed_image_sends(
     if outcome == "error":
         receipt = CallToolResult(
             isError=True, content=[TextContent(type="text", text=receipt)]
+        )
+    elif outcome == "prepared":
+        receipt = (
+            f"Message prepared for session {event.unified_msg_origin} and handed to the "
+            "caller for delivery. It has not been sent. Do not submit it again."
         )
     elif outcome == "wrong_session":
         receipt = "Message sent to session qq:FriendMessage:other"
@@ -359,8 +383,8 @@ async def test_delivery_wrapper_only_finishes_confirmed_image_sends(
         run_context=ContextWrapper(
             context=SimpleNamespace(event=event), tool_call_timeout=10
         ),
-        tool_executor=FunctionToolExecutor(),
-        agent_hooks=EmptyAgentHooks(),
+        tool_executor=env.module.delivery.FunctionToolExecutor(),
+        agent_hooks=BaseAgentRunHooks(),
         streaming=False,
     )
     async for _ in runner.step_until_done(3):
@@ -743,7 +767,6 @@ async def test_qq_without_markdown_combines_caption_and_image_once(
 ):
     from astrbot.core.agent.run_context import ContextWrapper
     from astrbot.core.platform.message_session import MessageSession
-    from astrbot.core.tools.message_tools import SendMessageToUserTool
 
     env = control_env
     adapter = qq_wire_sender
@@ -796,7 +819,12 @@ async def test_qq_without_markdown_combines_caption_and_image_once(
         result
         async for result in wrapper.call(
             ContextWrapper(
-                context=SimpleNamespace(event=event, context=env.context),
+                context=SimpleNamespace(
+                    event=event,
+                    context=env.context,
+                    send_to_user=True,
+                    _output_turn=None,
+                ),
                 tool_call_timeout=10,
             ),
             session="qq:GroupMessage:unrelated-room",

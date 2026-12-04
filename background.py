@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from importlib.util import find_spec
 
 from .generation import execute_image_request
 
@@ -10,7 +11,10 @@ run_legacy_completion = None
 native_wakeup_import_error = None
 legacy_wakeup_import_error = None
 try:
-    from astrbot.core.astr_agent_wakeup import wake_main_agent
+    if find_spec("astrbot.core.agent_wakeup") is not None:
+        from astrbot.core.agent_wakeup import wake_main_agent
+    else:
+        from astrbot.core.astr_agent_wakeup import wake_main_agent
     from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
 except ImportError as exc:
     native_wakeup_import_error = (type(exc).__name__, exc.name)

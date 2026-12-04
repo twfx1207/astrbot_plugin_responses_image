@@ -485,8 +485,14 @@ async def test_http_queue_route_requires_real_dashboard_authentication(control_e
             body=[
                 node
                 for node in tree.body
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and node.name in names
+                if (
+                    isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and node.name in names
+                )
+                or (
+                    isinstance(node, ast.ImportFrom)
+                    and node.module == "astrbot.core.utils.plugin_scope"
+                )
             ],
             type_ignores=[],
         )
@@ -727,7 +733,6 @@ async def test_main_agent_receives_status_tools_and_answers_without_drawing(
     from astrbot.core.agent.run_context import ContextWrapper
     from astrbot.core.agent.runners.tool_loop_agent_runner import ToolLoopAgentRunner
     from astrbot.core.agent.tool import ToolSet
-    from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
 
     env = control_env
     event = FakeEvent("有几张图在排队？我还能画几次？")
@@ -768,7 +773,7 @@ async def test_main_agent_receives_status_tools_and_answers_without_drawing(
         run_context=ContextWrapper(
             context=SimpleNamespace(event=event), tool_call_timeout=30
         ),
-        tool_executor=FunctionToolExecutor(),
+        tool_executor=env.module.delivery.FunctionToolExecutor(),
         agent_hooks=BaseAgentRunHooks(),
         streaming=False,
     )

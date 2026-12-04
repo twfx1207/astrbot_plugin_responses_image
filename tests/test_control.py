@@ -745,28 +745,31 @@ async def test_real_agent_receives_pixels_before_delivery_and_persists_them(
 ):
     import base64
 
-    import astrbot.core.astr_agent_hooks as agent_hooks_module
     import httpx
     from astrbot.core.agent.message import ImageURLPart
     from astrbot.core.agent.run_context import ContextWrapper
     from astrbot.core.agent.runners.tool_loop_agent_runner import ToolLoopAgentRunner
     from astrbot.core.agent.tool import FunctionTool, ToolSet
     from astrbot.core.agent.tool_image_cache import tool_image_cache
-    from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
-    from astrbot.core.pipeline.process_stage.method.agent_sub_stages.internal import (
-        InternalAgentSubStage,
-    )
     from astrbot.core.star.star_handler import EventType
 
+    modern_runtime = (
+        importlib.util.find_spec("astrbot.core.astr_agent_runtime") is not None
+    )
+    if modern_runtime:
+        from astrbot.core.astr_agent_runtime import hooks as agent_hooks_module
+    else:
+        from astrbot.core import astr_agent_hooks as agent_hooks_module
     env = background_env
 
-    async def dispatch_hook(message_event, event_type, *args):
+    async def dispatch_hook(message_event, event_type, *args, context_observer=None):
         """Exercise main-agent hooks with this isolated plugin registry.
 
         Args:
             message_event: Actual execution event.
             event_type: AstrBot hook type.
             *args: Tool and execution arguments.
+            context_observer: Optional event-store observer provided by the host.
         """
         if event_type == EventType.OnUsingLLMToolEvent:
             await env.plugin.restrict_image_delivery(message_event, *args)
@@ -933,7 +936,7 @@ async def test_real_agent_receives_pixels_before_delivery_and_persists_them(
         run_context=ContextWrapper(
             context=SimpleNamespace(event=event), tool_call_timeout=60
         ),
-        tool_executor=FunctionToolExecutor(),
+        tool_executor=env.module.delivery.FunctionToolExecutor(),
         agent_hooks=agent_hooks_module.MainAgentHooks(),
         streaming=streaming,
     )
@@ -960,17 +963,50 @@ async def test_real_agent_receives_pixels_before_delivery_and_persists_them(
         if isinstance(message.content, list)
         for part in message.content
     )
-    conv_manager = SimpleNamespace(update_conversation=AsyncMock())
     req.conversation = SimpleNamespace(cid="conversation", token_usage=0)
-    await InternalAgentSubStage._save_to_history(
-        SimpleNamespace(conv_manager=conv_manager),
-        event,
-        req,
-        runner.get_final_llm_resp(),
-        runner.run_context.messages,
-        None,
-    )
-    saved = conv_manager.update_conversation.await_args.kwargs["history"]
+    if modern_runtime:
+        from astrbot.core.agent.conversation_events import ConversationEventWriter
+        from astrbot.core.astr_agent_runtime.history import save_agent_history
+        from astrbot.core.db.sqlite import SQLiteDatabase
+
+        database = SQLiteDatabase(str(tmp_path / "history.db"))
+        try:
+            await database.initialize()
+            store = database.conversation_store
+            conv = await store.create(
+                cid=req.conversation.cid, umo=event.unified_msg_origin, platform_id="qq"
+            )
+            writer = ConversationEventWriter(
+                store, await store.read(conv.conversation_id), link_display=False
+            )
+            await writer.start_turn({"umo": event.unified_msg_origin})
+            assert await save_agent_history(
+                req=req,
+                llm_response=runner.get_final_llm_resp(),
+                all_messages=runner.run_context.messages,
+                runner_stats=runner.stats,
+                writer=writer,
+                commit=AsyncMock(side_effect=AssertionError("Expected event storage")),
+            )
+            await writer.finish_turn("completed")
+            saved = (await store.read(conv.conversation_id)).messages
+        finally:
+            await database.engine.dispose()
+    else:
+        from astrbot.core.pipeline.process_stage.method.agent_sub_stages.internal import (
+            InternalAgentSubStage,
+        )
+
+        conv_manager = SimpleNamespace(update_conversation=AsyncMock())
+        await InternalAgentSubStage._save_to_history(
+            SimpleNamespace(conv_manager=conv_manager),
+            event,
+            req,
+            runner.get_final_llm_resp(),
+            runner.run_context.messages,
+            None,
+        )
+        saved = conv_manager.update_conversation.await_args.kwargs["history"]
     assert (
         len(
             [

@@ -36,7 +36,10 @@ def pytest_collection_modifyitems(items) -> None:
     Args:
         items: Collected tests, including dedicated released-core completion tests.
     """
-    if importlib.util.find_spec("astrbot.core.astr_agent_wakeup") is None:
+    if not any(
+        importlib.util.find_spec(name)
+        for name in ("astrbot.core.agent_wakeup", "astrbot.core.astr_agent_wakeup")
+    ):
         unsupported = pytest.mark.skip(reason="This core has no native wakeup API")
         for item in items:
             if item.get_closest_marker("native_wakeup"):

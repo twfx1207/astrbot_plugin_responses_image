@@ -21,8 +21,14 @@ from test_control import control_env as control_env
 
 def test_backend_selection_matches_installed_core(control_env):
     module = control_env.module
-    if importlib.util.find_spec("astrbot.core.astr_agent_wakeup") is not None:
-        assert callable(module.background.wake_main_agent)
+    native = importlib.util.find_spec(
+        "astrbot.core.agent_wakeup"
+    ) or importlib.util.find_spec("astrbot.core.astr_agent_wakeup")
+    if native is not None:
+        assert (
+            module.background.wake_main_agent
+            is importlib.import_module(native.name).wake_main_agent
+        )
         assert module.background.native_wakeup_import_error is None
         assert module.background.run_legacy_completion is None
     else:

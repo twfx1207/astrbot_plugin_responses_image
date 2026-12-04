@@ -370,7 +370,6 @@ async def test_main_agent_cancels_then_reads_the_released_allowance(busy_queue):
     from astrbot.core.agent.run_context import ContextWrapper
     from astrbot.core.agent.runners.tool_loop_agent_runner import ToolLoopAgentRunner
     from astrbot.core.agent.tool import ToolSet
-    from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
 
     env = busy_queue
     await env.plugin.draw_image(env.make_event("alice"), "new", [], [])
@@ -420,7 +419,7 @@ async def test_main_agent_cancels_then_reads_the_released_allowance(busy_queue):
         run_context=ContextWrapper(
             context=SimpleNamespace(event=event), tool_call_timeout=30
         ),
-        tool_executor=FunctionToolExecutor(),
+        tool_executor=env.module.delivery.FunctionToolExecutor(),
         agent_hooks=BaseAgentRunHooks(),
         streaming=False,
     )
