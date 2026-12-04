@@ -3,13 +3,19 @@
     "description": "后台绘图（主聊天不等待）",
     "type": "bool",
     "default": false,
-    "hint": "开启后立即返回排队回执，完成后唤醒主 Agent 看图并发送。需要平台支持主动发送。普通用户同一平台账号最多一个未领取任务（跨窗口检查），管理员不受此限制。同一窗口串行，其他窗口可并发。重启不恢复队列；已发出的请求不退款或自动重试。"
+    "hint": "开启后立即返回排队回执，完成后唤醒主 Agent 看图并发送。连接器需要支持主动发送。同时开启子 Agent 分工时由 AstrBot 原生子 Agent 执行。普通用户同一平台账号最多一个未领取任务，管理员不受此限制。同一窗口串行，其他窗口可并发。重启不恢复队列。"
   },
   "sub_agents_enabled": {
     "description": "启用生图子 Agent 分工",
     "type": "bool",
     "default": false,
-    "hint": "开启后，缺少角色参考时由设定收集 Agent 搜索、看图核对并整理外观摘要，再交给绘图 Agent。已建档角色或明确参考图会跳过收集。关闭时沿用单 worker 流程。两种模式都会把生成图片交回主 Agent 看图并发送；主模型需支持图片输入，并启用 send_message_to_user。"
+    "hint": "开启后可指定独立的参考收集模型。与后台绘图同时开启时，由 AstrBot 原生子 Agent 调用绘图工具，再把实际图片交回原主会话。需要在 AstrBot 当前 Agent 配置中启用子 Agent。主聊天模型需支持识图和 send_message_to_user。"
+  },
+  "native_agent_config_id": {
+    "description": "原生后台子 Agent 配置 ID",
+    "type": "string",
+    "default": "",
+    "hint": "留空使用当前聊天模型调度绘图。要指定其他调度模型，填写 AstrBot 中已启用、并已加入当前主 Agent 可用子 Agent 列表的原生配置 ID。它需要支持工具调用。绘图连接与实际图片模型分别在下方配置。"
   },
   "research_provider_id": {
     "description": "设定收集 Agent 模型",

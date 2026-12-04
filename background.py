@@ -1,42 +1,26 @@
-"""Schedule bounded drawing jobs and select the supported completion backend."""
+"""Schedule bounded drawings and return results to their submitting conversation."""
 
 import asyncio
 import time
-from importlib.util import find_spec
 
+from astrbot.core.agent_wakeup import wake_main_agent
+from astrbot.core.utils.active_event_registry import active_event_registry
+
+from . import native_agent
 from .generation import execute_image_request
-
-LegacyCompletionEvent = None
-run_legacy_completion = None
-native_wakeup_import_error = None
-legacy_wakeup_import_error = None
-try:
-    if find_spec("astrbot.core.agent_wakeup") is not None:
-        from astrbot.core.agent_wakeup import wake_main_agent
-    else:
-        from astrbot.core.astr_agent_wakeup import wake_main_agent
-    from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
-except ImportError as exc:
-    native_wakeup_import_error = (type(exc).__name__, exc.name)
-    wake_main_agent = None
-    AgentWakeupEvent = None
-    try:
-        from .legacy_completion import LegacyCompletionEvent as LegacyCompletionEvent
-        from .legacy_completion import run_legacy_completion
-    except ImportError as legacy_exc:
-        legacy_wakeup_import_error = (type(legacy_exc).__name__, legacy_exc.name)
 
 BACKGROUND_TIMEOUT_SECONDS = 3600
 RESULT_TIMEOUT_SECONDS = 600
 
 
-async def run_background_job(plugin, job: dict, arguments: dict) -> None:
+async def run_background_job(plugin, job: dict, arguments: dict, parent=None) -> None:
     """Run one bounded task and queue a separate main-agent completion turn.
 
     Args:
         plugin: Plugin owning this request's state and shared connections.
         job: Session-bound task state, cancellation and consumption signals.
         arguments: Validated drawing inputs frozen before returning the tool.
+        parent: Authorized native parent when delegation is enabled.
     """
     try:
         async with plugin._queue_changed:
@@ -74,11 +58,19 @@ async def run_background_job(plugin, job: dict, arguments: dict) -> None:
                 job["umo"]
             )
         )
-        if plugin._closing or job["stop"].is_set() or current_cid != job["cid"]:
+        host_stop = active_event_registry.get_background_stop_signal(arguments["event"])
+        if (
+            plugin._closing
+            or job["stop"].is_set()
+            or host_stop.is_set()
+            or current_cid != job["cid"]
+        ):
             return
         try:
             result = await asyncio.wait_for(
-                execute_image_request(plugin, **arguments),
+                native_agent.run_drawing_agent(plugin, parent, job, arguments)
+                if parent is not None
+                else execute_image_request(plugin, **arguments),
                 timeout=BACKGROUND_TIMEOUT_SECONDS,
             )
         except asyncio.TimeoutError:
@@ -86,7 +78,10 @@ async def run_background_job(plugin, job: dict, arguments: dict) -> None:
                 "后台绘图超时，已停止等待且不会自动重试。"
                 "上游可能仍在处理，请确认后再发送新的绘图请求。"
             )
-        if plugin._closing or job["stop"].is_set():
+        # No image request can start after this point. Failed research or a
+        # child that skipped its tool must release any unspent reservation now.
+        plugin.quota.release(job["id"])
+        if plugin._closing or job["stop"].is_set() or host_stop.is_set():
             return
         current_cid = (
             await plugin.context.conversation_manager.get_curr_conversation_id(
@@ -108,24 +103,20 @@ async def run_background_job(plugin, job: dict, arguments: dict) -> None:
             "to this session. Do not start another drawing request."
         )
         try:
-            if wake_main_agent is not None:
-                await wake_main_agent(
-                    plugin.context,
-                    umo=job["umo"],
-                    source="plugin",
-                    source_id=job["id"],
-                    user_prompt=prompt,
-                    role="member",
-                    stop_signal=job["stop"],
-                )
-                await asyncio.wait_for(
-                    job["claimed"].wait(), timeout=RESULT_TIMEOUT_SECONDS
-                )
-            else:
-                await asyncio.wait_for(
-                    run_legacy_completion(plugin, job, prompt),
-                    timeout=RESULT_TIMEOUT_SECONDS,
-                )
+            await wake_main_agent(
+                plugin.context,
+                umo=job["umo"],
+                source="plugin",
+                source_id=job["id"],
+                user_prompt=prompt,
+                role="member",
+                stop_signal=job["stop"],
+                agent_session=parent.agent_session if parent is not None else None,
+                source_event=arguments["event"],
+            )
+            await asyncio.wait_for(
+                job["claimed"].wait(), timeout=RESULT_TIMEOUT_SECONDS
+            )
         except asyncio.TimeoutError:
             job["stop"].set()
             plugin.logger.warning("Background image completion timed out")

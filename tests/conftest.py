@@ -30,22 +30,6 @@ if importlib.util.find_spec("astrbot") is None:
     )
 
 
-def pytest_collection_modifyitems(items) -> None:
-    """Skip native queue integration when the installed core has no wakeup API.
-
-    Args:
-        items: Collected tests, including dedicated released-core completion tests.
-    """
-    if not any(
-        importlib.util.find_spec(name)
-        for name in ("astrbot.core.agent_wakeup", "astrbot.core.astr_agent_wakeup")
-    ):
-        unsupported = pytest.mark.skip(reason="This core has no native wakeup API")
-        for item in items:
-            if item.get_closest_marker("native_wakeup"):
-                item.add_marker(unsupported)
-
-
 def pytest_unconfigure(config) -> None:
     """Restore the runtime root and remove temporary test data.
 

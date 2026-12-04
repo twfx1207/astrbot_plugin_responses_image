@@ -15,12 +15,12 @@
 
 ## 安装与前提
 
-支持的 AstrBot 版本范围为 **`>=4.29.4,<5`**，已在正式版 4.29.4 和 4.30.3 上测试。运行依赖由 AstrBot 根据插件的 `requirements.txt` 安装。
+需要 **AstrBot `>=4.30.0,<5`**。运行依赖由 AstrBot 根据插件的 `requirements.txt` 安装。
 
 1. 在插件管理中使用仓库地址 `https://github.com/twfx1207/astrbot_plugin_responses_image` 安装，重载插件或重启 AstrBot。也可从 [Releases](https://github.com/twfx1207/astrbot_plugin_responses_image/releases/latest) 下载安装包并上传，或将仓库克隆到 `data/plugins/astrbot_plugin_responses_image/`。
 2. 主聊天模型须支持图片输入、工具调用，启用 `send_message_to_user`，并能接收工具返回的图片。
 3. 在插件面板选择绘图接口、worker 模型连接及可选搜索。
-4. 后台模式要求连接器支持主动消息。插件在 AstrBot 4.30.3 上自动使用原生唤醒接口。4.29.4 使用插件内置的兼容流程，需要 `local` Agent runner。
+4. 后台模式需要连接器支持主动消息。要让原生子 Agent 处理绘图，在当前会话使用的 AstrBot 主 Agent 配置中启用子 Agent，再打开插件的“后台绘图”和“启用生图子 Agent 分工”。
 
 Docker 部署请使用持久化数据卷。角色库和额度记录位于 AstrBot 数据目录的 `plugin_data/astrbot_plugin_responses_image/`，应一并备份。插件名、配置键和数据目录在 v1.0 中保持兼容。
 
@@ -34,6 +34,7 @@ Docker 部署请使用持久化数据卷。角色库和额度记录位于 AstrBo
 | `generation_api` | `responses` | `responses` 通过通用模型的图片工具绘图；`images` 直接调用纯图片模型。 |
 | `image_model` | 留空 | 实际图片模型 API 名称，优先于 worker 的 `image_generation.model`。均为空时，Responses 由上游选择，Images 使用 worker 自身模型名。 |
 | `sub_agents_enabled` | `false` | 启用设定收集与绘图分工，核对参考图时额外整理外观摘要。已有明确参考或建档角色跳过收集。 |
+| `native_agent_config_id` | 留空 | 原生后台子 Agent 的配置 ID。留空使用当前聊天模型调度绘图。要使用另一聊天模型，在 AstrBot 创建原生子 Agent 配置、加入当前主 Agent 的可用列表，再填写其 ID。该模型需要支持工具调用。 |
 | `research_provider_id` | 留空 | 开启分工后的收集模型配置 ID，留空沿用 worker；需要支持识图的 `openai_responses` 连接。 |
 | `reference_search` | `disabled` | `disabled` 关闭搜索；`native` 使用原生 `web_search`；`tavily` 复用当前会话的 Tavily 密钥。 |
 | `background_generation` | `false` | 先返回队列回执，完成后由主 Agent 看图并发送。 |
@@ -73,13 +74,17 @@ Images 模式可设置顶层 `quality`、`size`、`background`、`output_format`
 
 ### 后台队列与额度
 
-流程为“提交 → 排队 → 收集参考及绘图 → 主 Agent 领取并查看 → 发送”。同一窗口串行，不同窗口可并发。等待领取的结果释放绘图并发槽位，但仍占总容量。
+仅开启后台绘图时，插件队列直接执行绘图。同时开启子 Agent 分工时，任务出队后由 AstrBot 创建独立子会话。子 Agent 只能执行这次已批准的绘图工具，绘图使用 `worker_provider_id` 和 `image_model`。主聊天收到排队回执后即可继续。
+
+AstrBot 的原生子任务回执只携带文本。插件保存绘图工具返回的真实图片，唤醒发起任务的主会话领取、看图并发送。只有一轮完成通知，下一条消息可以直接要求修改刚生成的图。子 Agent 没有调用绘图工具时，主会话会收到失败结果，未使用的绘图额度会释放。
+
+同一窗口串行，不同窗口可并发。等待领取的结果释放绘图并发槽位，但仍占总容量。
 
 普通用户在同一平台连接中跨窗口最多有一个未完成任务。管理员不受此个人限制，仍遵守总容量和窗口串行规则。切换或清空原会话后，结果不会注入另一段对话。重启不恢复队列。
 
 额度按**实际发起的图片接口请求**计数。排队时预留，搜索不计绘图次数；开始绘图前取消释放预留。已发请求即使失败或超时也计数，管理员不计数且不占窗口额度。已用记录和窗口限额覆盖值持久化；重置已用额度不会释放排队预留。
 
-同步模式需将 Agent 工具调用超时设为足以覆盖搜索和绘图总耗时，同时检查提供商 HTTP 超时。后台提交立即返回；完成后的 Agent 仍需足够步数领取结果、看图并调用发送工具。
+同步模式需将 Agent 工具调用超时设为足以覆盖搜索和绘图总耗时，同时检查提供商 HTTP 超时。使用原生子 Agent 时，AstrBot 的子任务超时包括等待宿主并发槽位、参考收集和绘图。主 Agent 需要足够的步数领取结果、看图并调用发送工具。
 
 ## 使用
 
@@ -136,7 +141,8 @@ Images 模式可设置顶层 `quality`、`size`、`background`、`output_format`
 | 原生搜索缺少结果 | 查看 AstrBot Debug 日志；搜索完成不代表有可用图片，可改用 Tavily 或参考库。 |
 | 角色外观不准确 | 指定作品和版本，提供参考图或建档；无参考生成不能保证原作准确度。 |
 | 同步绘图超时 | 检查 Agent 工具超时和提供商 HTTP 超时，或开启后台模式。 |
-| 后台无法回传 | 连接器支持主动消息、原会话仍有效；v4.29.4 兼容流程使用 `local` runner。 |
+| 后台无法回传 | 确认连接器支持主动消息、原会话仍有效，主 Agent 启用了绘图和发信工具。 |
+| 原生子 Agent 未执行绘图 | 检查 AstrBot 当前主 Agent 的子 Agent 开关、所选原生配置及其模型的工具调用能力。子 Agent 的人设工具列表应允许 `responses_draw_image`。 |
 | 额度不足 | 查询已用和预留；取消未开始任务释放预留，管理员可调整或重置窗口额度。 |
 
 同一条消息不自动重复生成。超时后上游可能仍在处理，应确认状态再发新请求。诊断信息写入 AstrBot 日志，不直接发到聊天窗口。
@@ -145,4 +151,4 @@ Images 模式可设置顶层 `quality`、`size`、`background`、`output_format`
 
 模块划分、测试和可复现打包见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-采用 [AGPL-3.0-or-later](LICENSE)。仓库基于 [AstrBot 插件模板](https://github.com/Soulter/helloworld) 创建，图片客户端部分逻辑源自 [AstrBot](https://github.com/AstrBotDevs/AstrBot)。v4.29.4 后台完成流程参考 AstrBot Cron 入口及 [astrbot_plugin_active_message](https://github.com/singularity2000/astrbot_plugin_active_message) 的主动运行方式。开发及发送接口见 [插件开发指南](https://docs.astrbot.app/dev/star/plugin-new.html) 和 [消息发送说明](https://docs.astrbot.app/dev/star/guides/send-message.html)。
+采用 [AGPL-3.0-or-later](LICENSE)。仓库基于 [AstrBot 插件模板](https://github.com/Soulter/helloworld) 创建，图片客户端部分逻辑源自 [AstrBot](https://github.com/AstrBotDevs/AstrBot)。开发及发送接口见 [插件开发指南](https://docs.astrbot.app/dev/star/plugin-new.html) 和 [消息发送说明](https://docs.astrbot.app/dev/star/guides/send-message.html)。
