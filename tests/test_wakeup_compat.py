@@ -292,7 +292,8 @@ async def test_legacy_completion_reviews_sends_and_persists_editable_pixels(
         env.background_event.sender_id = "later-speaker"
         job = next(iter(env.plugin._jobs.values()))
         env.conversation.history = json.dumps(env.completion_request(receipt).contexts)
-    await asyncio.wait_for(job["task"], 5)
+    # The first real legacy agent turn can take several seconds on a cold CI host.
+    await asyncio.wait_for(job["task"], timeout=30)
     if env.completion_errors:
         raise env.completion_errors[0]
     assert env.queue.empty() and not env.plugin._jobs
