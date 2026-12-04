@@ -56,11 +56,11 @@ RESPONSES_IMAGE_TEST_CORE=/path/to/AstrBot python -m pytest -q
 
 Tests isolate runtime data in a temporary directory and replace model/network transports with offline fixtures. They cover generation, edits, reference isolation, quotas, cancellation races, delivery, connector payloads and history persistence; they do not contact QQ or paid model APIs.
 
-Tests marked `native_wakeup` require that host API. Dedicated released-core tests exercise the real v4.29.4 builder, runner and history saver, and skip on hosts using the native implementation. Both variants must pass before release. CI tests the v4.29.4 tag and a pinned AstrBot revision with the native API; update the latter deliberately when changing the host contract.
+CI tests the v4.29.4 and v4.30.3 releases and a pinned revision with the earlier native wakeup path. Tests marked `native_wakeup` run against both native module layouts. On v4.30.3 the image editing tests reload the conversation from SQLite. Dedicated v4.29.4 tests exercise the compatibility backend using that release's builder, runner and history saver.
 
 ## Release preparation
 
-The plugin version lives in `metadata.yaml`; do not bump AstrBot's version. Create a short-lived `release/1.0.0` branch from the reviewed feature branch for final validation and version/documentation changes. The README describes current functionality and configuration without pre-1.0 changelog entries.
+Set the plugin version in `metadata.yaml` on a short-lived `release/X.Y.Z` branch from the reviewed feature branch. Use the branch for release preparation and final validation.
 
 ```sh
 ruff format .
@@ -69,14 +69,14 @@ python -m pytest -q
 python scripts/build_release.py
 ```
 
-The standard-library build script validates metadata, configuration, Python 3.10 syntax and local imports. It writes `dist/astrbot_plugin_responses_image-v1.0.0.zip` and a `.zip.sha256` checksum. The installation ZIP contains runtime modules, dependency declarations, metadata, configuration, README, development instructions and license. Tests, Git history, caches and user data are excluded. File order, permissions, timestamps and line endings are normalized for reproducible builds with the same Python/zlib toolchain.
+The standard-library build script validates metadata, configuration, Python 3.10 syntax and local imports. It writes `dist/astrbot_plugin_responses_image-vX.Y.Z.zip` and a `.zip.sha256` checksum. The installation ZIP contains runtime modules, dependency declarations, metadata, configuration, README, development instructions and license. Tests, Git history, caches and user data are excluded. File order, permissions, timestamps and line endings are normalized for reproducible builds with the same Python/zlib toolchain.
 
 GitHub Actions also builds the installation package. After a successful `Check plugin` run, download the `plugin-installation-package` artifact from that run. The Ubuntu v4.29.4 job uploads the installation ZIP and SHA-256 file; the Windows and native-wakeup jobs still validate their own builds. Artifacts are retained for 30 days. Extract the Actions artifact wrapper and use the plugin ZIP inside it for installation or as a Release asset.
 
 Complete source, tests and build scripts remain in Git. Create a source archive with:
 
 ```sh
-git archive --format=zip --prefix=astrbot_plugin_responses_image/ --output=dist/astrbot_plugin_responses_image-source-v1.0.0.zip HEAD
+git archive --format=zip --prefix=astrbot_plugin_responses_image/ --output=dist/astrbot_plugin_responses_image-source.zip HEAD
 ```
 
-After review and merging the release branch, wait for all CI jobs to pass. Tag that exact commit `v1.0.0`, download the artifact from its successful run, and attach its installation ZIP and checksum to the Release without rebuilding locally. Keep `repo` in `metadata.yaml` aligned with this repository. Building archives and running CI do not publish or tag a release automatically.
+After review and merging the release branch, wait for all CI jobs to pass. Tag that commit with the version from `metadata.yaml` prefixed with `v`, download the artifact from its successful run, and attach its installation ZIP and checksum to the Release. Keep `repo` in `metadata.yaml` aligned with this repository.

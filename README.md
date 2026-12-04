@@ -15,12 +15,12 @@
 
 ## 安装与前提
 
-安装版本范围为 AstrBot **`>=4.29.4,<5`**。当前回归覆盖正式 v4.29.4，以及包含原生 `wake_main_agent` 的固定 core 修订；后续 4.x 若调整内部接口，仍需验证与适配。运行依赖由 `requirements.txt` 声明，在插件安装时由 AstrBot 管理。
+支持的 AstrBot 版本范围为 **`>=4.29.4,<5`**，已在正式版 4.29.4 和 4.30.3 上测试。运行依赖由 AstrBot 根据插件的 `requirements.txt` 安装。
 
-1. 在插件管理中使用仓库地址 `https://github.com/twfx1207/astrbot_plugin_responses_image` 安装，重载插件或重启 AstrBot。也可上传构建的 `astrbot_plugin_responses_image-v1.0.0.zip`，或将仓库克隆到 `data/plugins/astrbot_plugin_responses_image/`。
+1. 在插件管理中使用仓库地址 `https://github.com/twfx1207/astrbot_plugin_responses_image` 安装，重载插件或重启 AstrBot。也可从 [Releases](https://github.com/twfx1207/astrbot_plugin_responses_image/releases/latest) 下载安装包并上传，或将仓库克隆到 `data/plugins/astrbot_plugin_responses_image/`。
 2. 主聊天模型须支持图片输入、工具调用，启用 `send_message_to_user`，并能接收工具返回的图片。
 3. 在插件面板选择绘图接口、worker 模型连接及可选搜索。
-4. 后台模式要求连接器支持主动消息。没有原生 `wake_main_agent` 的 v4.29.4 使用内置兼容流程，要求使用 `local` Agent runner。
+4. 后台模式要求连接器支持主动消息。插件在 AstrBot 4.30.3 上自动使用原生唤醒接口。4.29.4 使用插件内置的兼容流程，需要 `local` Agent runner。
 
 Docker 部署请使用持久化数据卷。角色库和额度记录位于 AstrBot 数据目录的 `plugin_data/astrbot_plugin_responses_image/`，应一并备份。插件名、配置键和数据目录在 v1.0 中保持兼容。
 
