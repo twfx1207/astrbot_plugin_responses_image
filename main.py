@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, StarTools
+from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
 from astrbot.core.provider.entities import ProviderRequest
 from astrbot.core.provider.sources.openai_responses_source import (
     ProviderOpenAIResponses,
@@ -17,7 +18,7 @@ from astrbot.core.provider.sources.openai_source import ProviderOpenAIOfficial
 from astrbot.core.star.filter.command import GreedyStr
 from mcp.types import CallToolResult
 
-from . import background, delivery, generation, request_context
+from . import background, delivery, generation, native_agent, request_context
 from .provider import (
     ImagesAPIClient,
     ResponsesImageClient,
@@ -47,18 +48,6 @@ class ResponsesImagePlugin(Star):
     async def initialize(self) -> None:
         """Open the character library without registering or replacing providers."""
         self._closing = False
-        self.logger.debug(
-            "Background image completion backend: %s (native_import=%s, legacy_import=%s)",
-            "native"
-            if background.wake_main_agent is not None
-            else (
-                "legacy"
-                if background.run_legacy_completion is not None
-                else "unavailable"
-            ),
-            background.native_wakeup_import_error,
-            background.legacy_wakeup_import_error,
-        )
         if self.library is None:
             self.library = CharacterLibrary(
                 StarTools.get_data_dir("astrbot_plugin_responses_image")
@@ -116,16 +105,7 @@ class ResponsesImagePlugin(Star):
             A multimodal tool result on success, or an explanatory error string.
         """
         if (
-            (
-                (
-                    background.AgentWakeupEvent is not None
-                    and isinstance(event, background.AgentWakeupEvent)
-                )
-                or (
-                    background.LegacyCompletionEvent is not None
-                    and isinstance(event, background.LegacyCompletionEvent)
-                )
-            )
+            isinstance(event, AgentWakeupEvent)
             and event.source == "plugin"
             and (event.source_id or "").startswith("responses-image-")
         ):
@@ -382,27 +362,28 @@ class ResponsesImagePlugin(Star):
                     self.quota.release(token)
             if self._closing:
                 return "图片插件正在停止，暂不接收后台任务。"
-            if (
-                background.wake_main_agent is None
-                and background.run_legacy_completion is None
-            ):
-                self.logger.debug(
-                    "Background image completion unavailable: native_import=%s, legacy_import=%s",
-                    background.native_wakeup_import_error,
-                    background.legacy_wakeup_import_error,
-                )
-                return "当前 AstrBot 无法加载后台处理接口，请管理员检查 Debug 日志或关闭后台绘图。"
-            if (
-                background.wake_main_agent is None
-                and self.context.get_config(umo=event.unified_msg_origin)
-                .get("agent_runner", {})
-                .get("runner_type", "local")
-                != "local"
-            ):
-                return "当前兼容后台绘图需要 AstrBot 本地 Agent，请切换 Agent 类型或关闭后台绘图。"
             cid = event.get_extra("responses_image_conversation_id")
             if not cid:
                 return "无法绑定当前会话，请关闭后台绘图后重试。"
+            parent = native_agent.submitting_parent.get() if sub_agents else None
+            if sub_agents and (
+                parent is None
+                or parent.event is not event
+                or not parent.send_to_user
+                or parent.agent_session is None
+                or parent.agent_session.runtime != "astrbot"
+                or parent.agent_session.session_id != cid
+                or parent.subagent_scope is None
+                or (parent.subagent_scope.umo, parent.subagent_scope.conversation_id)
+                != (event.unified_msg_origin, cid)
+                or not parent.delegable_tools.get_tool("responses_draw_image")
+            ):
+                return "原生后台绘图需要在当前 AstrBot 主 Agent 配置中启用子 Agent 并允许绘图工具。也可以在插件面板关闭子 Agent 分工，继续使用普通后台队列。"
+            config_id = (
+                self.config.get("native_agent_config_id", "") if sub_agents else ""
+            )
+            if not isinstance(config_id, str):
+                return "原生子 Agent 配置 ID 应为文本，也可留空使用当前聊天模型。"
             if not getattr(event.platform_meta, "support_proactive_message", False):
                 return "当前平台不支持后台主动发送，请关闭后台绘图。"
             admin = event.is_admin()
@@ -443,6 +424,7 @@ class ResponsesImagePlugin(Star):
                 "created_at": time.time(),
                 "started_at": None,
                 "operation": operation,
+                "native_config_id": config_id.strip() or None,
                 "quota_exempt": admin,
                 "concurrency": concurrency,
                 "result": None,
@@ -452,7 +434,7 @@ class ResponsesImagePlugin(Star):
             self._jobs[token] = job
             event.set_extra("responses_image_attempted", True)
             job["task"] = asyncio.create_task(
-                background.run_background_job(self, job, arguments)
+                background.run_background_job(self, job, arguments, parent)
             )
             return (
                 f"绘图任务已加入后台队列（{token}），可以继续聊天；完成后会自动回到主 Agent 看图并发送。"

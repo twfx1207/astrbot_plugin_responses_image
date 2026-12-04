@@ -5,10 +5,11 @@ from uuid import uuid4
 
 from astrbot.api.event import AstrMessageEvent
 from astrbot.core.agent.tool import ToolSet
+from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
 from astrbot.core.provider.entities import ProviderRequest
 
-from . import background
 from .delivery import IMAGE_DELIVERY_INSTRUCTIONS, ImageDeliveryTool
+from .native_agent import DrawingSubmissionTool
 from .references import collect_event_images, collect_generated_images
 
 
@@ -25,27 +26,19 @@ async def prepare_image_request(
     if req.func_tool:
         drawing = req.func_tool.get_tool("responses_draw_image")
         sending = req.func_tool.get_tool("send_message_to_user")
-        if (
-            drawing
-            and drawing.active
-            and sending
-            and sending.active
-            and not isinstance(sending, ImageDeliveryTool)
-        ):
+        if drawing and drawing.active and sending and sending.active:
             # Own the tool set for this request; never replace a global tool.
             req.func_tool = ToolSet(list(req.func_tool.tools))
-            req.func_tool.add_tool(ImageDeliveryTool(sending, plugin))
+            if not isinstance(sending, ImageDeliveryTool):
+                req.func_tool.add_tool(ImageDeliveryTool(sending, plugin))
+            if (
+                plugin.config.get("background_generation") is True
+                and plugin.config.get("sub_agents_enabled") is True
+                and not isinstance(drawing, DrawingSubmissionTool)
+            ):
+                req.func_tool.add_tool(DrawingSubmissionTool(drawing))
     if (
-        (
-            (
-                background.AgentWakeupEvent is not None
-                and isinstance(event, background.AgentWakeupEvent)
-            )
-            or (
-                background.LegacyCompletionEvent is not None
-                and isinstance(event, background.LegacyCompletionEvent)
-            )
-        )
+        isinstance(event, AgentWakeupEvent)
         and event.source == "plugin"
         and (event.source_id or "").startswith("responses-image-")
     ):
@@ -74,11 +67,16 @@ async def prepare_image_request(
             or job is None
             or job["stop"].is_set()
             or job["claimed"].is_set()
+            or job["state"] != "awaiting_delivery"
             or job["result"] is None
             or job["umo"] != event.unified_msg_origin
             or req.conversation is None
             or req.conversation.cid != job["cid"]
             or not has_receipt
+            or await plugin.context.conversation_manager.get_curr_conversation_id(
+                job["umo"]
+            )
+            != job["cid"]
         ):
             event.stop_event()
             if job and job["umo"] == event.unified_msg_origin:

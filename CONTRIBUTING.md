@@ -9,17 +9,17 @@ This is a standalone AstrBot plugin repository. AstrBot is a host dependency, no
 | `main.py` | Lifecycle, public tools and commands, queue admission and permissions. |
 | `request_context.py` | Request-local tools, reference candidates and completion receipt validation. |
 | `generation.py` | Reference collection, drawing workflow and returning pixels to the main agent. |
-| `background.py` | Scheduling, cancellation and completion backend selection. |
-| `legacy_completion.py` | Completion on released v4.29.4 without the native wakeup API. |
+| `background.py` | Queue scheduling, cancellation and main-agent wakeup. |
+| `native_agent.py` | Scoped delegation to a native child and one-time execution of the approved drawing. |
 | `delivery.py` | Confirmed-send termination, captions and connector notifications. |
 | `provider.py` | Isolated Responses and Images API clients using shared host connections. |
 | `references.py` | Character library and validated event/history image selection. |
 | `search_references.py`, `tavily_search.py` | Reference retrieval and Tavily integration. |
 | `quota.py` | Rolling usage, reservations and administrator exemptions. |
 
-Keep plugin/tool names, configuration keys and persistent data compatible. Do not register providers, mutate shared model configurations, retry generation automatically or modify AstrBot core. Retain the released-core completion path until the minimum supported AstrBot version provides its replacement.
+Keep plugin/tool names, configuration keys and persistent data compatible. Reuse host provider registrations and preserve one drawing request per admission.
 
-Use English comments and logs, Google-style docstrings and conventional commits. Keep runtime syntax compatible with Python 3.10+, while testing AstrBot v4.29.4 on Python 3.12. Use feature branches for development and `release/*` only for stabilization.
+Use English comments and logs, Google-style docstrings and conventional commits. Keep runtime syntax compatible with Python 3.10+ and test with AstrBot 4.30 on Python 3.12. Use feature branches for development and `release/*` only for stabilization.
 
 ## Tests
 
@@ -32,7 +32,7 @@ python -m venv .venv
 Activate it (`.venv/Scripts/Activate.ps1` on PowerShell, `source .venv/bin/activate` on Unix), then install the host and development dependencies:
 
 ```sh
-git clone --depth 1 --branch v4.29.4 https://github.com/AstrBotDevs/AstrBot.git .test-core
+git clone --depth 1 --branch v4.30.3 https://github.com/AstrBotDevs/AstrBot.git .test-core
 python -m pip install ./.test-core -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ruff format .
@@ -56,7 +56,7 @@ RESPONSES_IMAGE_TEST_CORE=/path/to/AstrBot python -m pytest -q
 
 Tests isolate runtime data in a temporary directory and replace model/network transports with offline fixtures. They cover generation, edits, reference isolation, quotas, cancellation races, delivery, connector payloads and history persistence; they do not contact QQ or paid model APIs.
 
-CI tests the v4.29.4 and v4.30.3 releases and a pinned revision with the earlier native wakeup path. Tests marked `native_wakeup` run against both native module layouts. On v4.30.3 the image editing tests reload the conversation from SQLite. Dedicated v4.29.4 tests exercise the compatibility backend using that release's builder, runner and history saver.
+CI tests the v4.30.0 and v4.30.3 releases. The native delegation tests use the host scheduler, child runner and SQLite store. Editing tests reload the main conversation from SQLite.
 
 ## Release preparation
 
@@ -71,7 +71,7 @@ python scripts/build_release.py
 
 The standard-library build script validates metadata, configuration, Python 3.10 syntax and local imports. It writes `dist/astrbot_plugin_responses_image-vX.Y.Z.zip` and a `.zip.sha256` checksum. The installation ZIP contains runtime modules, dependency declarations, metadata, configuration, README, development instructions and license. Tests, Git history, caches and user data are excluded. File order, permissions, timestamps and line endings are normalized for reproducible builds with the same Python/zlib toolchain.
 
-GitHub Actions also builds the installation package. After a successful `Check plugin` run, download the `plugin-installation-package` artifact from that run. The Ubuntu v4.29.4 job uploads the installation ZIP and SHA-256 file; the Windows and native-wakeup jobs still validate their own builds. Artifacts are retained for 30 days. Extract the Actions artifact wrapper and use the plugin ZIP inside it for installation or as a Release asset.
+GitHub Actions also builds the installation package. After a successful `Check plugin` run, download the `plugin-installation-package` artifact from that run. The Ubuntu v4.30.3 job uploads the installation ZIP and SHA-256 file. The other jobs validate their own builds. Artifacts are retained for 30 days. Extract the Actions artifact wrapper and use the plugin ZIP inside it for installation or as a Release asset.
 
 Complete source, tests and build scripts remain in Git. Create a source archive with:
 

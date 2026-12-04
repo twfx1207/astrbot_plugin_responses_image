@@ -1,24 +1,17 @@
 """Check terminal image sends, failure recovery and connector-aware mentions."""
 
 import copy
-from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from astrbot.core.astr_agent_runtime.tools.message_tools import SendMessageToUserTool
 from astrbot.core.message import components as Comp
 from astrbot.core.message.message_event_result import MessageEventResult
 from astrbot.core.provider.entities import ProviderRequest
 from mcp.types import CallToolResult, TextContent
 from test_control import FakeEvent
 from test_control import control_env as control_env
-
-if find_spec("astrbot.core.astr_agent_runtime") is not None:
-    from astrbot.core.astr_agent_runtime.tools.message_tools import (
-        SendMessageToUserTool,
-    )
-else:
-    from astrbot.core.tools.message_tools import SendMessageToUserTool
 
 
 @pytest.mark.asyncio
